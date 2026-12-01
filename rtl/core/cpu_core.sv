@@ -6,6 +6,9 @@
 //   命令/ロード/ストアのミスアライン(0/4/6)。mepc/mcause/mtval を設定して mtvec へ飛ぶ。
 //   例外を起こした命令は、レジスタ・メモリ・CSR を一切更新しない。
 // - CSR 命令（Zicsr）と mret に対応。割り込みは未対応（3.2 節の CLINT で追加）。
+// - RVFI（RISC-V Formal Interface）のトレースを出力する。出力はレジスタ済みで、
+//   rvfi_valid=1 のサイクルに、1つ前のサイクルで実行した命令の結果が現れる。
+//   例外を起こした命令は rvfi_trap=1（レジスタ・メモリ更新なし、pc_wdata は mtvec）。
 module cpu_core #(
     parameter logic [63:0] RESET_PC = 64'h0000_0000_8000_0000
 ) (
@@ -23,7 +26,30 @@ module cpu_core #(
     input  logic [63:0] dmem_rdata,
 
     output logic        illegal_inst,  // デコーダが不正命令と判定（デバッグ用）
-    output logic        trap_taken     // このサイクルで例外が発生（デバッグ用）
+    output logic        trap_taken,    // このサイクルで例外が発生（デバッグ用）
+
+    // RVFI（メモリ側は 64bit ワード単位: mem_addr は 8 バイト境界、mask はバイトレーン）
+    output logic        rvfi_valid,
+    output logic [63:0] rvfi_order,
+    output logic [31:0] rvfi_insn,
+    output logic        rvfi_trap,
+    output logic        rvfi_halt,
+    output logic        rvfi_intr,
+    output logic [1:0]  rvfi_mode,
+    output logic [1:0]  rvfi_ixl,
+    output logic [4:0]  rvfi_rs1_addr,
+    output logic [4:0]  rvfi_rs2_addr,
+    output logic [63:0] rvfi_rs1_rdata,
+    output logic [63:0] rvfi_rs2_rdata,
+    output logic [4:0]  rvfi_rd_addr,
+    output logic [63:0] rvfi_rd_wdata,
+    output logic [63:0] rvfi_pc_rdata,
+    output logic [63:0] rvfi_pc_wdata,
+    output logic [63:0] rvfi_mem_addr,
+    output logic [7:0]  rvfi_mem_rmask,
+    output logic [7:0]  rvfi_mem_wmask,
+    output logic [63:0] rvfi_mem_rdata,
+    output logic [63:0] rvfi_mem_wdata
 );
     localparam logic [63:0] CAUSE_MISALIGNED_FETCH = 64'd0;
     localparam logic [63:0] CAUSE_ILLEGAL          = 64'd2;
@@ -182,4 +208,68 @@ module cpu_core #(
         if (!rst_n) pc <= RESET_PC;
         else        pc <= next_pc;
     end
+
+    // ---- RVFI トレース ----
+    // rs1/rs2 を読む命令かどうか（読まない場合、アドレスとデータは 0 にする）
+    logic uses_rs1, uses_rs2;
+    always_comb begin
+        case (inst[6:0])
+            7'b0110011, 7'b0111011:                         begin uses_rs1 = 1'b1; uses_rs2 = 1'b1; end // OP, OP-32
+            7'b0010011, 7'b0011011, 7'b0000011, 7'b1100111: begin uses_rs1 = 1'b1; uses_rs2 = 1'b0; end // OP-IMM(-32), LOAD, JALR
+            7'b0100011, 7'b1100011:                         begin uses_rs1 = 1'b1; uses_rs2 = 1'b1; end // STORE, BRANCH
+            7'b1110011:                                     begin uses_rs1 = is_csr & ~inst[14]; uses_rs2 = 1'b0; end // CSR レジスタ形式のみ
+            default:                                        begin uses_rs1 = 1'b0; uses_rs2 = 1'b0; end
+        endcase
+        if (illegal_inst) begin uses_rs1 = 1'b0; uses_rs2 = 1'b0; end
+    end
+
+    logic rd_write;
+    assign rd_write = reg_we & ~trap & (inst[11:7] != 5'd0);
+
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            rvfi_valid     <= 1'b0;
+            rvfi_order     <= 64'd0;
+            rvfi_insn      <= 32'd0;
+            rvfi_trap      <= 1'b0;
+            rvfi_rs1_addr  <= 5'd0;
+            rvfi_rs2_addr  <= 5'd0;
+            rvfi_rs1_rdata <= 64'd0;
+            rvfi_rs2_rdata <= 64'd0;
+            rvfi_rd_addr   <= 5'd0;
+            rvfi_rd_wdata  <= 64'd0;
+            rvfi_pc_rdata  <= 64'd0;
+            rvfi_pc_wdata  <= 64'd0;
+            rvfi_mem_addr  <= 64'd0;
+            rvfi_mem_rmask <= 8'd0;
+            rvfi_mem_wmask <= 8'd0;
+            rvfi_mem_rdata <= 64'd0;
+            rvfi_mem_wdata <= 64'd0;
+        end else begin
+            rvfi_valid     <= 1'b1;
+            if (rvfi_valid) rvfi_order <= rvfi_order + 64'd1;
+            rvfi_insn      <= inst;
+            rvfi_trap      <= trap;
+            rvfi_rs1_addr  <= uses_rs1 ? inst[19:15] : 5'd0;
+            rvfi_rs2_addr  <= uses_rs2 ? inst[24:20] : 5'd0;
+            rvfi_rs1_rdata <= uses_rs1 ? rs1_d : 64'd0;
+            rvfi_rs2_rdata <= uses_rs2 ? rs2_d : 64'd0;
+            rvfi_rd_addr   <= rd_write ? inst[11:7] : 5'd0;
+            rvfi_rd_wdata  <= rd_write ? wb_data : 64'd0;
+            rvfi_pc_rdata  <= pc;
+            rvfi_pc_wdata  <= next_pc;
+            // メモリを使わない命令（または例外）ではメモリ関連の出力をすべて 0 にする
+            rvfi_mem_addr  <= (mem_re | mem_we) & ~trap ? {alu_y[63:3], 3'b000} : 64'd0;
+            rvfi_mem_rmask <= (mem_re & ~trap) ? lsu_wstrb : 8'd0;
+            rvfi_mem_wmask <= (mem_we & ~trap) ? lsu_wstrb : 8'd0;
+            rvfi_mem_rdata <= (mem_re & ~trap) ? dmem_rdata : 64'd0;
+            rvfi_mem_wdata <= (mem_we & ~trap) ? lsu_wdata : 64'd0;
+        end
+    end
+
+    // 現状は常に M-mode・RV64・割り込みなし・停止なし
+    assign rvfi_halt = 1'b0;
+    assign rvfi_intr = 1'b0;
+    assign rvfi_mode = 2'd3;
+    assign rvfi_ixl  = 2'd2;
 endmodule
