@@ -18,7 +18,26 @@ module cpu_tb_top #(
     input  logic [31:0] dbg_mem_idx,     // 64bit ワード番号（RAM 先頭から）
     output logic [63:0] dbg_mem_data,
     output logic [63:0] dbg_pc,
-    output logic        illegal_inst
+    output logic        illegal_inst,
+
+    // RVFI（cpu_core の出力をそのまま公開）
+    output logic        rvfi_valid,
+    output logic [63:0] rvfi_order,
+    output logic [31:0] rvfi_insn,
+    output logic        rvfi_trap,
+    output logic [4:0]  rvfi_rs1_addr,
+    output logic [4:0]  rvfi_rs2_addr,
+    output logic [63:0] rvfi_rs1_rdata,
+    output logic [63:0] rvfi_rs2_rdata,
+    output logic [4:0]  rvfi_rd_addr,
+    output logic [63:0] rvfi_rd_wdata,
+    output logic [63:0] rvfi_pc_rdata,
+    output logic [63:0] rvfi_pc_wdata,
+    output logic [63:0] rvfi_mem_addr,
+    output logic [7:0]  rvfi_mem_rmask,
+    output logic [7:0]  rvfi_mem_wmask,
+    output logic [63:0] rvfi_mem_rdata,
+    output logic [63:0] rvfi_mem_wdata
 );
     localparam logic [63:0] RAM_BASE = 64'h0000_0000_8000_0000;
     localparam int AW = $clog2(RAM_DWORDS);
@@ -39,7 +58,16 @@ module cpu_tb_top #(
         .imem_addr(imem_addr), .imem_rdata(imem_rdata),
         .dmem_addr(dmem_addr), .dmem_re(dmem_re), .dmem_we(dmem_we),
         .dmem_wstrb(dmem_wstrb), .dmem_wdata(dmem_wdata), .dmem_rdata(dmem_rdata),
-        .illegal_inst(illegal_inst)
+        .illegal_inst(illegal_inst), .trap_taken(),
+        .rvfi_valid(rvfi_valid), .rvfi_order(rvfi_order), .rvfi_insn(rvfi_insn),
+        .rvfi_trap(rvfi_trap), .rvfi_halt(), .rvfi_intr(), .rvfi_mode(), .rvfi_ixl(),
+        .rvfi_rs1_addr(rvfi_rs1_addr), .rvfi_rs2_addr(rvfi_rs2_addr),
+        .rvfi_rs1_rdata(rvfi_rs1_rdata), .rvfi_rs2_rdata(rvfi_rs2_rdata),
+        .rvfi_rd_addr(rvfi_rd_addr), .rvfi_rd_wdata(rvfi_rd_wdata),
+        .rvfi_pc_rdata(rvfi_pc_rdata), .rvfi_pc_wdata(rvfi_pc_wdata),
+        .rvfi_mem_addr(rvfi_mem_addr), .rvfi_mem_rmask(rvfi_mem_rmask),
+        .rvfi_mem_wmask(rvfi_mem_wmask), .rvfi_mem_rdata(rvfi_mem_rdata),
+        .rvfi_mem_wdata(rvfi_mem_wdata)
     );
 
     // 命令フェッチ
