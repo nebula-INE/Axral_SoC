@@ -26,6 +26,18 @@ make                        # lint + Hello World シミュレーション
 ```
 `build/hello.fst` が生成される。iPad の Safari で Surfer（https://app.surfer-project.org/）を開き、この FST を読み込めば M1 完了。
 
+## Spike とのコシミュレーション
+全ての命令の実行結果（pc、レジスタ書き込み、メモリアクセス）を、RVFI トレースと Spike のコミットログで比較する。
+```bash
+./scripts/setup_spike.sh              # 初回のみ（Spike のビルドに十数分かかる）
+export PATH="$HOME/spike/bin:$PATH"
+make cosim                            # 直接テスト + ランダム 20 本
+make cosim COSIM_SEEDS=200 COSIM_LEN=600   # 本数・長さを増やす
+```
+- 直接テスト: `tb/cosim/programs/*.S`、ランダム生成: `tb/cosim/gen_random.py`
+- 不一致が出たら `tb/cocotb/cosim_build/` に ELF と Spike のログが残る
+- `mip` は比較しない（Spike は CLINT のタイマーで MTIP が立つ。タイマーは 3.2 節で追加予定）
+
 ## 開発環境メモ
 - 作業ファイルは必ず Linux 側のファイルシステムに置く
 - 長時間ジョブは `tmux` で実行する
