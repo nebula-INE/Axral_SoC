@@ -6,7 +6,7 @@ HELLO_SRCS := $(shell find rtl/hello -name '*.sv')
 CPU_CORE_SRCS := $(addprefix $(CURDIR)/rtl/core/, cpu_core.sv alu.sv regfile.sv imm_gen.sv decoder.sv lsu.sv branch_cmp.sv csr_file.sv)
 CPU_TB_SRCS   := $(CURDIR)/rtl/sim/cpu_tb_top.sv $(CPU_CORE_SRCS)
 
-.PHONY: all lint hello test clean
+.PHONY: all lint hello test cosim clean
 all: lint hello test
 
 lint:
@@ -31,6 +31,12 @@ test:
 	  $(MAKE) -C tb/cocotb TOPLEVEL=$$m MODULE=test_$$m; \
 	done
 	$(MAKE) -C tb/cocotb TOPLEVEL=cpu_tb_top MODULE=test_cpu VERILOG_SOURCES="$(CPU_TB_SRCS)"
+	$(MAKE) -C tb/cocotb TOPLEVEL=cpu_tb_top MODULE=test_rvfi VERILOG_SOURCES="$(CPU_TB_SRCS)"
+
+# Spike とのコシミュレーション（要: spike, riscv64-unknown-elf-gcc。scripts/setup_spike.sh を参照）
+# 例: make cosim COSIM_SEEDS=50 COSIM_LEN=600
+cosim:
+	$(MAKE) -C tb/cocotb TOPLEVEL=cpu_tb_top MODULE=test_cosim VERILOG_SOURCES="$(CPU_TB_SRCS)"
 
 clean:
-	rm -rf build tb/cocotb/sim_build_* tb/cocotb/results.xml tb/cocotb/__pycache__
+	rm -rf build tb/cocotb/sim_build_* tb/cocotb/results.xml tb/cocotb/__pycache__ tb/cocotb/cosim_build
