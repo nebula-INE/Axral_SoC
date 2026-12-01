@@ -1,0 +1,62 @@
+name: Spike co-simulation
+
+# Spike のビルドに時間がかかるため、通常の CI とは別ワークフローにしてキャッシュする。
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  SPIKE_COMMIT: 7df94dc089650d157b48cfb2f6bf935166fc6124
+
+jobs:
+  cosim:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y verilator iverilog g++ make python3-venv \
+            gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf \
+            device-tree-compiler libboost-regex-dev libboost-system-dev libboost-thread-dev
+
+      - name: Restore Spike cache
+        id: spike-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/spike
+          key: spike-${{ env.SPIKE_COMMIT }}
+
+      - name: Build Spike
+        if: steps.spike-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone https://github.com/riscv-software-src/riscv-isa-sim.git
+          cd riscv-isa-sim
+          git checkout "$SPIKE_COMMIT"
+          git submodule update --init --depth 1
+          mkdir build && cd build
+          ../configure --prefix="$HOME/spike"
+          make -j"$(nproc)"
+          make install
+
+      - name: Install cocotb
+        run: |
+          python3 -m venv .venv
+          . .venv/bin/activate
+          pip install cocotb==1.9.2
+
+      - name: Co-simulation against Spike
+        run: |
+          . .venv/bin/activate
+          export PATH="$HOME/spike/bin:$PATH"
+          spike --help 2>&1 | head -1 || true
+          make cosim
+
+      - name: Upload logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cosim-logs
+          path: tb/cocotb/cosim_build/
