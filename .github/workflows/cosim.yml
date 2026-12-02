@@ -8,6 +8,7 @@ on:
 
 env:
   SPIKE_COMMIT: 7df94dc089650d157b48cfb2f6bf935166fc6124
+  RISCV_TESTS_COMMIT: fbf2e99730936310d54ed356467d2178d05d3328
 
 jobs:
   cosim:
@@ -53,6 +54,16 @@ jobs:
           export PATH="$HOME/spike/bin:$PATH"
           spike --help 2>&1 | head -1 || true
           make cosim
+
+      - name: Official riscv-tests (rv64ui / rv64mi) against Spike
+        run: |
+          . .venv/bin/activate
+          export PATH="$HOME/spike/bin:$PATH"
+          git clone https://github.com/riscv-software-src/riscv-tests.git "$HOME/riscv-tests"
+          git -C "$HOME/riscv-tests" checkout "$RISCV_TESTS_COMMIT"
+          git -C "$HOME/riscv-tests" submodule update --init --depth 1
+          export RISCV_TESTS="$HOME/riscv-tests"
+          make riscv-tests
 
       - name: Upload logs on failure
         if: failure()
