@@ -8,3 +8,4 @@ __pycache__/
 .venv/
 results.xml
 sim_build/
+cosim_build/
