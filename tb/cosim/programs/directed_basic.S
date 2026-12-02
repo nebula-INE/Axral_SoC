@@ -144,6 +144,18 @@ _start:
     csrr  x23, mstatus
     csrr  x24, mie
 
+    /* トリガー CSR（スタブ）: 書き込みは無視され、常に 0。tcontrol は存在しない */
+    li    x1, -1
+    csrw  tselect, x1
+    csrr  x25, tselect
+    csrw  tdata1, x1
+    csrr  x26, tdata1
+    csrw  tdata2, x1
+    csrr  x25, tdata2
+    csrr  x26, tdata3
+    csrr  x25, 0x7a4
+    csrr  x26, 0x7a5
+
     /* ---- 例外: ecall / ebreak / 不正命令 ---- */
     li    x1, 1
     ecall
