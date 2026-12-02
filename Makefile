@@ -6,7 +6,7 @@ HELLO_SRCS := $(shell find rtl/hello -name '*.sv')
 CPU_CORE_SRCS := $(addprefix $(CURDIR)/rtl/core/, cpu_core.sv alu.sv regfile.sv imm_gen.sv decoder.sv lsu.sv branch_cmp.sv csr_file.sv)
 CPU_TB_SRCS   := $(CURDIR)/rtl/sim/cpu_tb_top.sv $(CPU_CORE_SRCS)
 
-.PHONY: all lint hello test cosim clean
+.PHONY: all lint hello test cosim riscv-tests clean
 all: lint hello test
 
 lint:
@@ -37,6 +37,11 @@ test:
 # 例: make cosim COSIM_SEEDS=50 COSIM_LEN=600
 cosim:
 	$(MAKE) -C tb/cocotb TOPLEVEL=cpu_tb_top MODULE=test_cosim VERILOG_SOURCES="$(CPU_TB_SRCS)"
+
+# 公式 riscv-tests（rv64ui / rv64mi）を Spike と突き合わせて実行する
+# 事前に: ./scripts/setup_riscv_tests.sh && export RISCV_TESTS=$HOME/riscv-tests
+riscv-tests:
+	$(MAKE) -C tb/cocotb TOPLEVEL=cpu_tb_top MODULE=test_riscv_tests VERILOG_SOURCES="$(CPU_TB_SRCS)"
 
 clean:
 	rm -rf build tb/cocotb/sim_build_* tb/cocotb/results.xml tb/cocotb/__pycache__ tb/cocotb/cosim_build

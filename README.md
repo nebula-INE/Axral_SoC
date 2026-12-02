@@ -38,6 +38,16 @@ make cosim COSIM_SEEDS=200 COSIM_LEN=600   # 本数・長さを増やす
 - 不一致が出たら `tb/cocotb/cosim_build/` に ELF と Spike のログが残る
 - `mip` は比較しない（Spike は CLINT のタイマーで MTIP が立つ。タイマーは 3.2 節で追加予定）
 
+## 公式 riscv-tests
+rv64ui（基本命令）と rv64mi（M-mode の特権・例外）の公式テストを、Spike と突き合わせて実行する。
+```bash
+bash scripts/setup_riscv_tests.sh && export RISCV_TESTS=$HOME/riscv-tests
+make riscv-tests                              # 全部
+make riscv-tests RISCV_TESTS_FILTER=rv64ui-p-add   # 一部だけ
+```
+- Spike（`--pmpregions=0 --triggers=0`、PMP とトリガーなし）が通らないテストは SKIP（`ma_data`、`pmpaddr`、`zicntr`）
+- 既知の未実装: `rv64mi-p-instret_overflow`（`minstret` / `mcountinhibit`。CLINT とカウンタの追加で対応予定）
+
 ## 開発環境メモ
 - 作業ファイルは必ず Linux 側のファイルシステムに置く
 - 長時間ジョブは `tmux` で実行する
