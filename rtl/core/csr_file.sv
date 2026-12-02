@@ -3,6 +3,7 @@
 // 実装する CSR:
 //   mstatus(0x300) misa(0x301) mie(0x304) mtvec(0x305) mscratch(0x340) mepc(0x341)
 //   mcause(0x342) mtval(0x343) mip(0x344) mvendorid(0xF11) marchid(0xF12) mimpid(0xF13) mhartid(0xF14)
+//   tselect/tdata1-3/tinfo(0x7A0-0x7A4): トリガー（Sdtrig）なしの固定スタブ（読むと 0、書き込みは無視）
 //
 // 仕様上の割り切り（WARL）:
 //   - mstatus: MIE(3)/MPIE(7) のみ書き込み可。MPP は M-mode のみのため常に 2'b11。
@@ -75,6 +76,8 @@ module csr_file (
             CSR_MTVAL:     csr_rdata = mtval_q;
             CSR_MIP:       csr_rdata = 64'd0;
             CSR_MVENDORID, CSR_MARCHID, CSR_MIMPID, CSR_MHARTID: csr_rdata = 64'd0;
+            // トリガーなしの Sdtrig スタブ。riscv-tests の breakpoint は tselect/tdata が読み書きできる前提
+            12'h7A0, 12'h7A1, 12'h7A2, 12'h7A3, 12'h7A4: csr_rdata = 64'd0;
             default:       csr_illegal = 1'b1;
         endcase
         // アドレス上位2bitが 11 の CSR は読み出し専用
