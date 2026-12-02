@@ -5,6 +5,10 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import cocotb
+from cocotb.clock import Clock
+from cocotb.triggers import FallingEdge, RisingEdge
+
 COSIM_DIR = (Path(__file__).resolve().parent / ".." / "cosim").resolve()
 BUILD_DIR = Path(os.environ.get("COSIM_BUILD", Path(__file__).resolve().parent / "cosim_build"))
 GCC = os.environ.get("RISCV_GCC", "riscv64-unknown-elf-gcc")
@@ -27,14 +31,16 @@ def _run(cmd, **kw):
         raise RuntimeError(f"command failed: {' '.join(cmd)}\n{e.stderr}") from None
 
 
-def build_program(src: Path, name: str):
+def build_program(src: Path, name: str, includes=None, linker=None):
     """Assemble and link src. Returns (elf path, list of 32-bit words, tohost address)."""
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
     elf = BUILD_DIR / f"{name}.elf"
     binf = BUILD_DIR / f"{name}.bin"
+    includes = [COSIM_DIR] if includes is None else includes
+    linker = COSIM_DIR / "link.ld" if linker is None else linker
     _run([GCC, f"-march={ISA}", "-mabi=lp64", "-mcmodel=medany", "-nostdlib", "-nostartfiles",
-          "-static", f"-I{COSIM_DIR}", f"-Wl,-T,{COSIM_DIR / 'link.ld'}", "-x", "assembler-with-cpp",
-          str(src), "-o", str(elf)])
+          "-static", "-fvisibility=hidden", *[f"-I{d}" for d in includes], f"-Wl,-T,{linker}",
+          "-x", "assembler-with-cpp", str(src), "-o", str(elf)])
     _run([OBJCOPY, "-O", "binary", str(elf), str(binf)])
     data = binf.read_bytes()
     data += b"\0" * (-len(data) % 4)
@@ -52,13 +58,19 @@ def build_program(src: Path, name: str):
 _COMMIT = re.compile(r"^core\s+\d+:\s+(\d)\s+0x([0-9a-fA-F]+)\s+\(0x([0-9a-fA-F]+)\)\s*(.*)$")
 
 
-def run_spike(elf: Path, name: str):
-    """Run Spike with commit logging. Returns the path of the log file."""
+def run_spike_raw(elf: Path, name: str):
+    """Run Spike with commit logging. Returns (log path, exit code)."""
     log = BUILD_DIR / f"{name}.spike.log"
-    cmd = [SPIKE, f"--isa={ISA}", "--priv=m", f"-m{RAM_BASE:#x}:{RAM_SIZE:#x}", "--log-commits", str(elf)]
+    cmd = [SPIKE, f"--isa={ISA}", "--priv=m", "--pmpregions=0", "--triggers=0", f"-m{RAM_BASE:#x}:{RAM_SIZE:#x}", "--log-commits", str(elf)]
     with open(log, "w") as f:
         proc = subprocess.run(cmd, stderr=f, stdout=subprocess.DEVNULL, timeout=120)
-    assert proc.returncode == 0, f"Spike exited with {proc.returncode} (see {log})"
+    return log, proc.returncode
+
+
+def run_spike(elf: Path, name: str):
+    """Like run_spike_raw, but the program must exit with 0. Returns the log path."""
+    log, rc = run_spike_raw(elf, name)
+    assert rc == 0, f"Spike exited with {rc} (see {log})"
     return log
 
 
@@ -127,6 +139,11 @@ def _mem_access(d):
     return addr, None
 
 
+def _reads_implementation_id(insn):
+    """CSR read of mvendorid/marchid/mimpid: the value is chosen by each implementation."""
+    return (insn & 0x7F) == 0x73 and ((insn >> 12) & 7) != 0 and (insn >> 20) in (0xF11, 0xF12, 0xF13)
+
+
 def compare(dut_trace, spike_trace, name):
     """Compare commits one by one. Raises AssertionError with context on the first mismatch."""
     assert len(dut_trace) >= len(spike_trace), (
@@ -142,7 +159,7 @@ def compare(dut_trace, spike_trace, name):
         exp_val = s["rd_val"] if exp_rd else 0
         if d["rd"] != exp_rd:
             problems.append(f"rd: dut x{d['rd']} spike x{exp_rd}")
-        elif exp_rd and d["rd_val"] != exp_val:
+        elif exp_rd and d["rd_val"] != exp_val and not _reads_implementation_id(s["insn"]):
             problems.append(f"x{exp_rd}: dut {d['rd_val']:#x} spike {exp_val:#x}")
         acc = _mem_access(d)
         if s["mem_addr"] is None:
@@ -163,3 +180,34 @@ def compare(dut_trace, spike_trace, name):
             raise AssertionError(
                 f"{name}: mismatch at commit #{k} (pc={s['pc']:#x}, insn={s['insn']:#010x})\n  "
                 + "; ".join(problems) + f"\n  preceding commits:\n{ctx}")
+
+
+async def run_dut(dut, words, n_commits):
+    """Load the program, release reset and collect the retired (non-trapping) instructions."""
+    clock = cocotb.start_soon(Clock(dut.clk, 10, units="ns").start())
+    dut.rst_n.value = 0
+    dut.load_we.value = 0
+    dut.dbg_reg_addr.value = 0
+    dut.dbg_mem_idx.value = 0
+    await RisingEdge(dut.clk)
+    for idx, w in enumerate(words):
+        dut.load_we.value = 1
+        dut.load_addr.value = idx
+        dut.load_data.value = w
+        await RisingEdge(dut.clk)
+    dut.load_we.value = 0
+    dut.rst_n.value = 1
+
+    trace, traps = [], 0
+    for _ in range(4 * n_commits + 500):
+        await FallingEdge(dut.clk)
+        if int(dut.rvfi_valid.value):
+            rec = sample_rvfi(dut)
+            if rec["trap"]:
+                traps += 1
+            else:
+                trace.append(rec)
+                if len(trace) >= n_commits:
+                    break
+    clock.kill()
+    return trace, traps

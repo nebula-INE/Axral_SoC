@@ -142,3 +142,15 @@ async def test_trap_overrides_write(dut):
     dut.trap_en.value = 0
     await Timer(1, units="ns")
     assert await read(dut, CSR_MSCRATCH) == 0x1111
+
+
+@cocotb.test()
+async def test_trigger_stubs(dut):
+    """tselect/tdata1-3/tinfo read 0 and ignore writes; tcontrol (0x7A5) does not exist."""
+    await reset(dut)
+    for addr in (0x7A0, 0x7A1, 0x7A2, 0x7A3, 0x7A4):
+        assert await illegal(dut, addr, True) == 0, f"{addr:#x} must be accessible"
+        await write(dut, addr, M64)
+        assert await read(dut, addr) == 0, f"{addr:#x} must read 0"
+    for addr in (0x7A5, 0x7A8, 0x7B0):
+        assert await illegal(dut, addr, False) == 1, f"{addr:#x} is not implemented"
