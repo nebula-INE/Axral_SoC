@@ -1,4 +1,4 @@
-"""Program-level tests for the single-cycle RV64I CPU (cpu_tb_top)."""
+"""Program-level tests for the pipelined RV64I CPU (cpu_tb_top)."""
 import random
 
 import cocotb
@@ -29,7 +29,8 @@ async def run_program(dut, words, cycles):
         await RisingEdge(dut.clk)
     dut.load_we.value = 0
     dut.rst_n.value = 1
-    await ClockCycles(dut.clk, cycles)
+    # パイプラインの停止、分岐の破棄、メモリの待ちの分だけ余裕を持たせる（末尾は halt ループ）
+    await ClockCycles(dut.clk, 8 * cycles + 40)
     await Timer(1, units="ns")  # let non-blocking updates settle
     clock.kill()
 
