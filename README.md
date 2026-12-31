@@ -10,6 +10,11 @@ iPad から自宅 Linux PC へリモート接続して開発する。詳細な�
 - **UART**: 16550 互換
 - **バス**: Wishbone
 
+## CPU コア（5段パイプライン）
+- IF / ID / EX / MEM / WB。MEM/WB → EX のフォワーディング、ロード・CSR 直後の使用は 1 サイクル停止
+- 分岐は非成立予測で EX 解決。例外・mret・CSR・fence.i は MEM で確定
+- 命令・データメモリは valid/ready。`make cosim MEM_WAIT=1` のようにランダムな待ちありで検証できる
+
 ## ディレクトリ構成
 | パス | 内容 |
 |------|------|
