@@ -54,6 +54,7 @@ jobs:
           export PATH="$HOME/spike/bin:$PATH"
           spike --help 2>&1 | head -1 || true
           make cosim
+          make cosim MEM_WAIT=1
 
       - name: Official riscv-tests (rv64ui / rv64mi) against Spike
         run: |
