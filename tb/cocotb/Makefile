@@ -8,4 +8,9 @@ VERILOG_SOURCES ?= $(abspath ../../rtl/core/$(TOPLEVEL).sv)
 COMPILE_ARGS += -g2012
 SIM_BUILD ?= sim_build_$(TOPLEVEL)
 
+ifeq ($(MEM_WAIT),1)
+COMPILE_ARGS += -Pcpu_tb_top.MEM_WAIT=1
+SIM_BUILD := sim_build_wait
+endif
+
 include $(shell cocotb-config --makefiles)/Makefile.sim
